@@ -1,418 +1,517 @@
 // Wordle Trainer - Main Application
 
+// Game constants
+const MAX_GUESSES = 6;
+const WORD_LENGTH = 5;
+
 // Game State
 let gameState = {
     targetWord: '',
-    clues: [],
-    userWords: [],
-    possibleWords: [],
-    difficulty: 'medium',
-    round: 1,
-    totalScore: 0,
-    gameActive: false
-};
-
-// DOM Elements
-const elements = {
-    startScreen: null,
-    gameArea: null,
-    clueGrid: null,
-    keyboard: null,
-    wordInput: null,
-    submitWord: null,
-    inputFeedback: null,
-    userWordsList: null,
-    wordCount: null,
-    giveUpBtn: null,
-    hintBtn: null,
-    resultsModal: null,
-    resultsContent: null,
-    nextRoundBtn: null,
-    newGameBtn: null,
-    startBtn: null,
-    difficulty: null,
-    statsSection: null,
-    roundNum: null,
-    totalScoreEl: null
+    guesses: [],          // Array of guess objects: { word, result }
+    currentGuess: '',
+    currentRow: 0,
+    gameOver: false,
+    possibleWords: [],    // Words that still match all clues
+    letterStates: {}      // Track keyboard letter states
 };
 
 // Keyboard layout
 const KEYBOARD_ROWS = [
     ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
     ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
-    ['z', 'x', 'c', 'v', 'b', 'n', 'm']
+    ['Enter', 'z', 'x', 'c', 'v', 'b', 'n', 'm', '⌫']
 ];
 
 // Initialize the application
 async function init() {
-    // Cache DOM elements
-    cacheElements();
-
-    // Load word lists
     const loaded = await loadWordLists();
     if (!loaded) {
-        showFeedback('Error loading word lists. Please refresh.', 'error');
+        showMessage('Error loading word lists. Please refresh.', 'error');
         return;
     }
 
-    // Set up event listeners
     setupEventListeners();
-
-    // Build keyboard
     buildKeyboard();
+    startNewGame();
 
     console.log('Wordle Trainer initialized!');
 }
 
-function cacheElements() {
-    elements.startScreen = document.getElementById('start-screen');
-    elements.gameArea = document.getElementById('game-area');
-    elements.clueGrid = document.getElementById('clue-grid');
-    elements.keyboard = document.getElementById('keyboard');
-    elements.wordInput = document.getElementById('word-input');
-    elements.submitWord = document.getElementById('submit-word');
-    elements.inputFeedback = document.getElementById('input-feedback');
-    elements.userWordsList = document.getElementById('user-words-list');
-    elements.wordCount = document.getElementById('word-count');
-    elements.giveUpBtn = document.getElementById('give-up-btn');
-    elements.hintBtn = document.getElementById('hint-btn');
-    elements.resultsModal = document.getElementById('results-modal');
-    elements.resultsContent = document.getElementById('results-content');
-    elements.nextRoundBtn = document.getElementById('next-round-btn');
-    elements.newGameBtn = document.getElementById('new-game-btn');
-    elements.startBtn = document.getElementById('start-btn');
-    elements.difficulty = document.getElementById('difficulty');
-    elements.statsSection = document.getElementById('stats-section');
-    elements.roundNum = document.getElementById('round-num');
-    elements.totalScoreEl = document.getElementById('total-score');
+function setupEventListeners() {
+    document.getElementById('new-game-btn').addEventListener('click', startNewGame);
+    document.getElementById('play-again-btn').addEventListener('click', () => {
+        document.getElementById('game-over-modal').classList.add('hidden');
+        startNewGame();
+    });
+
+    // Physical keyboard input
+    document.addEventListener('keydown', handleKeyPress);
 }
 
-function setupEventListeners() {
-    elements.startBtn.addEventListener('click', startGame);
-    elements.submitWord.addEventListener('click', submitWord);
-    elements.wordInput.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') submitWord();
-    });
-    elements.wordInput.addEventListener('input', (e) => {
-        e.target.value = e.target.value.toLowerCase().replace(/[^a-z]/g, '');
-    });
-    elements.giveUpBtn.addEventListener('click', showResults);
-    elements.hintBtn.addEventListener('click', giveHint);
-    elements.nextRoundBtn.addEventListener('click', nextRound);
-    elements.newGameBtn.addEventListener('click', newGame);
+function handleKeyPress(e) {
+    if (gameState.gameOver) return;
+
+    if (e.key === 'Enter') {
+        submitGuess();
+    } else if (e.key === 'Backspace') {
+        deleteLetter();
+    } else if (/^[a-zA-Z]$/.test(e.key)) {
+        addLetter(e.key.toLowerCase());
+    }
 }
 
 function buildKeyboard() {
-    elements.keyboard.innerHTML = '';
+    const keyboard = document.getElementById('keyboard');
+    keyboard.innerHTML = '';
+
     for (const row of KEYBOARD_ROWS) {
         const rowDiv = document.createElement('div');
         rowDiv.className = 'keyboard-row';
-        for (const letter of row) {
-            const key = document.createElement('div');
-            key.className = 'key';
-            key.textContent = letter;
-            key.dataset.letter = letter;
-            rowDiv.appendChild(key);
+
+        for (const key of row) {
+            const keyBtn = document.createElement('button');
+            keyBtn.className = 'key';
+            if (key === 'Enter' || key === '⌫') {
+                keyBtn.classList.add('wide');
+            }
+            keyBtn.textContent = key;
+            keyBtn.dataset.key = key;
+            keyBtn.addEventListener('click', () => handleKeyClick(key));
+            rowDiv.appendChild(keyBtn);
         }
-        elements.keyboard.appendChild(rowDiv);
+
+        keyboard.appendChild(rowDiv);
     }
 }
 
-function startGame() {
-    gameState.difficulty = elements.difficulty.value;
-    gameState.round = 1;
-    gameState.totalScore = 0;
+function handleKeyClick(key) {
+    if (gameState.gameOver) return;
 
-    elements.startScreen.style.display = 'none';
-    elements.gameArea.classList.add('active');
-    elements.statsSection.classList.remove('hidden');
-
-    startRound();
+    if (key === 'Enter') {
+        submitGuess();
+    } else if (key === '⌫') {
+        deleteLetter();
+    } else {
+        addLetter(key);
+    }
 }
 
-function startRound() {
-    // Reset round state
-    gameState.targetWord = getRandomAnswer();
-    gameState.clues = [];
-    gameState.userWords = [];
-    gameState.gameActive = true;
-
-    // Generate clues based on difficulty
-    const numClues = gameState.difficulty === 'easy' ? 3 :
-                     gameState.difficulty === 'medium' ? 2 : 1;
-
-    generateClues(numClues);
-
-    // Calculate possible words
-    gameState.possibleWords = getPossibleWords(gameState.clues);
+function startNewGame() {
+    // Reset state
+    gameState = {
+        targetWord: getRandomAnswer(),
+        guesses: [],
+        currentGuess: '',
+        currentRow: 0,
+        gameOver: false,
+        possibleWords: [...VALID_WORDS], // Start with all words
+        letterStates: {}
+    };
 
     console.log('Target word:', gameState.targetWord);
-    console.log('Possible words:', gameState.possibleWords.length);
 
-    // Update UI
-    updateClueGrid();
-    updateKeyboard();
-    updateUserWordsList();
-    updateStats();
-
-    // Clear input
-    elements.wordInput.value = '';
-    elements.inputFeedback.textContent = '';
-    elements.wordInput.focus();
+    // Reset UI
+    buildBoard();
+    resetKeyboard();
+    updateAnalytics();
+    showMessage('');
 }
 
-function generateClues(numClues) {
-    // Pick random words to use as "guesses" to generate clues
-    // We want to pick words that give good information
-    const usedGuesses = new Set();
+function buildBoard() {
+    const board = document.getElementById('board');
+    board.innerHTML = '';
 
-    for (let i = 0; i < numClues; i++) {
-        // Pick a random word as a guess (not the target)
-        let guessWord;
-        let attempts = 0;
-        do {
-            guessWord = ANSWER_WORDS[Math.floor(Math.random() * ANSWER_WORDS.length)];
-            attempts++;
-        } while ((guessWord === gameState.targetWord || usedGuesses.has(guessWord)) && attempts < 100);
-
-        usedGuesses.add(guessWord);
-
-        const result = generateClue(guessWord, gameState.targetWord);
-        gameState.clues.push({ guess: guessWord, result: result });
-    }
-}
-
-function updateClueGrid() {
-    elements.clueGrid.innerHTML = '';
-
-    for (const clue of gameState.clues) {
+    for (let i = 0; i < MAX_GUESSES; i++) {
         const row = document.createElement('div');
-        row.className = 'clue-row';
+        row.className = 'row';
+        row.dataset.row = i;
 
-        for (let i = 0; i < 5; i++) {
+        for (let j = 0; j < WORD_LENGTH; j++) {
             const tile = document.createElement('div');
-            tile.className = `clue-tile ${clue.result[i]}`;
-            tile.textContent = clue.guess[i];
+            tile.className = 'tile';
+            tile.dataset.col = j;
             row.appendChild(tile);
         }
 
-        elements.clueGrid.appendChild(row);
+        board.appendChild(row);
     }
 }
 
-function updateKeyboard() {
-    // Reset all keys
-    const keys = elements.keyboard.querySelectorAll('.key');
+function resetKeyboard() {
+    const keys = document.querySelectorAll('#keyboard .key');
     keys.forEach(key => {
-        key.className = 'key';
+        key.classList.remove('correct', 'present', 'absent');
     });
-
-    // Track letter states
-    const letterStates = {};
-
-    for (const clue of gameState.clues) {
-        for (let i = 0; i < 5; i++) {
-            const letter = clue.guess[i];
-            const status = clue.result[i];
-
-            // Priority: correct > present > absent
-            if (status === 'correct') {
-                letterStates[letter] = 'correct';
-            } else if (status === 'present' && letterStates[letter] !== 'correct') {
-                letterStates[letter] = 'present';
-            } else if (status === 'absent' && !letterStates[letter]) {
-                letterStates[letter] = 'absent';
-            }
-        }
-    }
-
-    // Apply states to keyboard
-    for (const [letter, state] of Object.entries(letterStates)) {
-        const key = elements.keyboard.querySelector(`[data-letter="${letter}"]`);
-        if (key) {
-            key.classList.add(state);
-        }
-    }
 }
 
-function submitWord() {
-    const word = elements.wordInput.value.toLowerCase().trim();
+function addLetter(letter) {
+    if (gameState.currentGuess.length >= WORD_LENGTH) return;
 
-    if (word.length !== 5) {
-        showFeedback('Word must be 5 letters', 'error');
-        return;
-    }
-
-    if (!isValidWord(word)) {
-        showFeedback('Not a valid word', 'error');
-        return;
-    }
-
-    if (gameState.userWords.includes(word)) {
-        showFeedback('You already entered this word', 'error');
-        return;
-    }
-
-    // Check if word matches clues
-    const matchesAllClues = matchesClues(word, gameState.clues);
-
-    if (!matchesAllClues) {
-        showFeedback('This word doesn\'t match the clues!', 'error');
-        return;
-    }
-
-    // Valid word that matches clues
-    gameState.userWords.push(word);
-    updateUserWordsList();
-
-    if (word === gameState.targetWord) {
-        showFeedback('You found the target word!', 'success');
-    } else {
-        showFeedback('Valid word added!', 'success');
-    }
-
-    elements.wordInput.value = '';
-    elements.wordInput.focus();
+    gameState.currentGuess += letter;
+    updateCurrentRow();
 }
 
-function showFeedback(message, type) {
-    elements.inputFeedback.textContent = message;
-    elements.inputFeedback.className = type;
+function deleteLetter() {
+    if (gameState.currentGuess.length === 0) return;
 
-    // Clear after 2 seconds
-    setTimeout(() => {
-        if (elements.inputFeedback.textContent === message) {
-            elements.inputFeedback.textContent = '';
-            elements.inputFeedback.className = '';
-        }
-    }, 2000);
+    gameState.currentGuess = gameState.currentGuess.slice(0, -1);
+    updateCurrentRow();
 }
 
-function updateUserWordsList() {
-    elements.userWordsList.innerHTML = '';
+function updateCurrentRow() {
+    const row = document.querySelector(`[data-row="${gameState.currentRow}"]`);
+    const tiles = row.querySelectorAll('.tile');
 
-    for (const word of gameState.userWords) {
-        const tag = document.createElement('span');
-        tag.className = 'word-tag';
-        tag.textContent = word;
-        elements.userWordsList.appendChild(tag);
-    }
-
-    elements.wordCount.textContent = gameState.userWords.length;
-}
-
-function giveHint() {
-    // Find a possible word the user hasn't guessed yet
-    const unguessed = gameState.possibleWords.filter(w => !gameState.userWords.includes(w));
-
-    if (unguessed.length === 0) {
-        showFeedback('You\'ve found all possible words!', 'success');
-        return;
-    }
-
-    // Give a hint about a random unguessed word
-    const hintWord = unguessed[Math.floor(Math.random() * unguessed.length)];
-
-    // Show first letter as hint
-    showFeedback(`Hint: A word starting with "${hintWord[0].toUpperCase()}"...`, 'info');
-}
-
-function showResults() {
-    gameState.gameActive = false;
-
-    const total = gameState.possibleWords.length;
-    const found = gameState.userWords.length;
-    const foundTarget = gameState.userWords.includes(gameState.targetWord);
-
-    // Calculate score
-    const percentFound = total > 0 ? Math.round((found / total) * 100) : 0;
-    const roundScore = percentFound + (foundTarget ? 50 : 0);
-    gameState.totalScore += roundScore;
-
-    // Find missed words
-    const missed = gameState.possibleWords.filter(w => !gameState.userWords.includes(w));
-
-    // Mark user words as valid/invalid and highlight target
-    elements.userWordsList.innerHTML = '';
-    for (const word of gameState.userWords) {
-        const tag = document.createElement('span');
-        tag.className = 'word-tag';
-        if (word === gameState.targetWord) {
-            tag.classList.add('target');
+    tiles.forEach((tile, i) => {
+        if (i < gameState.currentGuess.length) {
+            tile.textContent = gameState.currentGuess[i];
+            tile.classList.add('filled');
         } else {
-            tag.classList.add('valid');
+            tile.textContent = '';
+            tile.classList.remove('filled');
         }
-        tag.textContent = word;
-        elements.userWordsList.appendChild(tag);
+    });
+}
+
+function submitGuess() {
+    const guess = gameState.currentGuess.toLowerCase();
+
+    if (guess.length !== WORD_LENGTH) {
+        showMessage('Not enough letters', 'error');
+        shakeRow();
+        return;
     }
 
-    // Build results content
-    let resultsHTML = `
-        <div class="result-stat">
-            <span class="result-label">Target Word:</span>
-            <span class="result-value">${gameState.targetWord.toUpperCase()}</span>
-        </div>
-        <div class="result-stat">
-            <span class="result-label">Found Target:</span>
-            <span class="result-value ${foundTarget ? 'good' : 'bad'}">${foundTarget ? 'Yes! +50 bonus' : 'No'}</span>
-        </div>
-        <div class="result-stat">
-            <span class="result-label">Possible Words:</span>
-            <span class="result-value">${total}</span>
-        </div>
-        <div class="result-stat">
-            <span class="result-label">Words Found:</span>
-            <span class="result-value">${found} (${percentFound}%)</span>
-        </div>
-        <div class="result-stat">
-            <span class="result-label">Round Score:</span>
-            <span class="result-value good">+${roundScore}</span>
-        </div>
+    if (!isValidWord(guess)) {
+        showMessage('Not in word list', 'error');
+        shakeRow();
+        return;
+    }
+
+    // Generate result
+    const result = generateClue(guess, gameState.targetWord);
+
+    // Save guess
+    gameState.guesses.push({ word: guess, result: result });
+
+    // Reveal tiles with animation
+    revealTiles(guess, result);
+
+    // Update keyboard
+    updateKeyboardColors(guess, result);
+
+    // Update possible words
+    gameState.possibleWords = gameState.possibleWords.filter(word =>
+        matchesClues(word, gameState.guesses)
+    );
+
+    // Check win/lose
+    if (guess === gameState.targetWord) {
+        setTimeout(() => {
+            gameState.gameOver = true;
+            showGameOver(true);
+        }, 1800);
+    } else if (gameState.currentRow >= MAX_GUESSES - 1) {
+        setTimeout(() => {
+            gameState.gameOver = true;
+            showGameOver(false);
+        }, 1800);
+    }
+
+    // Move to next row
+    gameState.currentGuess = '';
+    gameState.currentRow++;
+
+    // Update analytics after reveal animation
+    setTimeout(() => {
+        updateAnalytics();
+    }, 1500);
+}
+
+function revealTiles(guess, result) {
+    const row = document.querySelector(`[data-row="${gameState.currentRow}"]`);
+    const tiles = row.querySelectorAll('.tile');
+
+    tiles.forEach((tile, i) => {
+        setTimeout(() => {
+            tile.classList.add('reveal');
+            setTimeout(() => {
+                tile.classList.add(result[i]);
+            }, 250);
+        }, i * 300);
+    });
+}
+
+function shakeRow() {
+    const row = document.querySelector(`[data-row="${gameState.currentRow}"]`);
+    row.style.animation = 'none';
+    row.offsetHeight; // Trigger reflow
+    row.style.animation = 'shake 0.5s ease';
+}
+
+function updateKeyboardColors(guess, result) {
+    for (let i = 0; i < guess.length; i++) {
+        const letter = guess[i];
+        const status = result[i];
+        const key = document.querySelector(`[data-key="${letter}"]`);
+
+        if (!key) continue;
+
+        // Priority: correct > present > absent
+        const currentState = gameState.letterStates[letter];
+        if (status === 'correct') {
+            gameState.letterStates[letter] = 'correct';
+        } else if (status === 'present' && currentState !== 'correct') {
+            gameState.letterStates[letter] = 'present';
+        } else if (status === 'absent' && !currentState) {
+            gameState.letterStates[letter] = 'absent';
+        }
+
+        key.classList.remove('correct', 'present', 'absent');
+        key.classList.add(gameState.letterStates[letter]);
+    }
+}
+
+function showMessage(text, type = '') {
+    const msg = document.getElementById('message');
+    msg.textContent = text;
+    msg.className = type;
+}
+
+function showGameOver(won) {
+    const modal = document.getElementById('game-over-modal');
+    const title = document.getElementById('modal-title');
+    const message = document.getElementById('modal-message');
+    const stats = document.getElementById('modal-stats');
+
+    if (won) {
+        title.textContent = 'Congratulations!';
+        message.textContent = `You found the word in ${gameState.guesses.length} ${gameState.guesses.length === 1 ? 'guess' : 'guesses'}!`;
+    } else {
+        title.textContent = 'Game Over';
+        message.textContent = `The word was: ${gameState.targetWord.toUpperCase()}`;
+    }
+
+    stats.innerHTML = `
+        <p>Words remaining before final guess: <strong>${gameState.possibleWords.length + 1}</strong></p>
     `;
 
-    if (missed.length > 0 && missed.length <= 50) {
-        resultsHTML += `
-            <div class="missed-words">
-                <h4>Missed Words (${missed.length}):</h4>
-                <div class="missed-words-list">
-                    ${missed.map(w => `<span class="missed-word">${w}</span>`).join('')}
-                </div>
-            </div>
-        `;
-    } else if (missed.length > 50) {
-        resultsHTML += `
-            <div class="missed-words">
-                <h4>Missed Words: ${missed.length} (showing first 50)</h4>
-                <div class="missed-words-list">
-                    ${missed.slice(0, 50).map(w => `<span class="missed-word">${w}</span>`).join('')}
-                </div>
-            </div>
-        `;
+    modal.classList.remove('hidden');
+}
+
+// ==================== ANALYTICS ====================
+
+function updateAnalytics() {
+    updateWordCount();
+    updateLetterDistribution();
+    updateLetterFrequency();
+    updatePositionAnalysis();
+    updateStrategyHelper();
+}
+
+function updateWordCount() {
+    document.getElementById('word-count').textContent = gameState.possibleWords.length;
+}
+
+function updateLetterDistribution() {
+    const container = document.getElementById('letter-distribution');
+    container.innerHTML = '';
+
+    // Count words by starting letter
+    const counts = {};
+    for (let i = 0; i < 26; i++) {
+        counts[String.fromCharCode(97 + i)] = 0;
     }
 
-    elements.resultsContent.innerHTML = resultsHTML;
-    elements.resultsModal.classList.remove('hidden');
+    for (const word of gameState.possibleWords) {
+        counts[word[0]]++;
+    }
 
-    updateStats();
+    // Create cells
+    for (let i = 0; i < 26; i++) {
+        const letter = String.fromCharCode(97 + i);
+        const cell = document.createElement('div');
+        cell.className = 'letter-cell';
+        if (counts[letter] > 0) {
+            cell.classList.add('has-words');
+        }
+        cell.innerHTML = `
+            <div class="letter">${letter.toUpperCase()}</div>
+            <div class="count">${counts[letter]}</div>
+        `;
+        container.appendChild(cell);
+    }
 }
 
-function nextRound() {
-    elements.resultsModal.classList.add('hidden');
-    gameState.round++;
-    startRound();
+function updateLetterFrequency() {
+    const container = document.getElementById('letter-frequency');
+    container.innerHTML = '';
+
+    if (gameState.possibleWords.length === 0) {
+        container.textContent = 'No words remaining';
+        return;
+    }
+
+    // Count letter occurrences (unique per word)
+    const counts = {};
+    for (const word of gameState.possibleWords) {
+        const uniqueLetters = new Set(word);
+        for (const letter of uniqueLetters) {
+            counts[letter] = (counts[letter] || 0) + 1;
+        }
+    }
+
+    // Sort by frequency
+    const sorted = Object.entries(counts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10);
+
+    // Filter out letters we already know about
+    const unknownLetters = sorted.filter(([letter]) =>
+        !gameState.letterStates[letter] || gameState.letterStates[letter] === 'present'
+    );
+
+    const total = gameState.possibleWords.length;
+
+    for (let i = 0; i < Math.min(8, unknownLetters.length); i++) {
+        const [letter, count] = unknownLetters[i];
+        const pct = Math.round((count / total) * 100);
+
+        const badge = document.createElement('span');
+        badge.className = 'freq-badge';
+        if (i < 3) badge.classList.add('top');
+        badge.innerHTML = `
+            <span class="letter">${letter.toUpperCase()}</span>
+            <span class="pct">${pct}%</span>
+        `;
+        container.appendChild(badge);
+    }
 }
 
-function newGame() {
-    elements.resultsModal.classList.add('hidden');
-    elements.gameArea.classList.remove('active');
-    elements.statsSection.classList.add('hidden');
-    elements.startScreen.style.display = 'block';
+function updatePositionAnalysis() {
+    const container = document.getElementById('position-analysis');
+    container.innerHTML = '';
+
+    if (gameState.possibleWords.length === 0) {
+        container.textContent = 'No words remaining';
+        return;
+    }
+
+    for (let pos = 0; pos < WORD_LENGTH; pos++) {
+        // Count letters at this position
+        const counts = {};
+        for (const word of gameState.possibleWords) {
+            const letter = word[pos];
+            counts[letter] = (counts[letter] || 0) + 1;
+        }
+
+        // Get top 3 letters
+        const top3 = Object.entries(counts)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 3)
+            .map(([letter]) => letter.toUpperCase());
+
+        const col = document.createElement('div');
+        col.className = 'position-col';
+        col.innerHTML = `
+            <div class="pos-num">${pos + 1}</div>
+            <div class="pos-letters">${top3.join(' ')}</div>
+        `;
+        container.appendChild(col);
+    }
 }
 
-function updateStats() {
-    elements.roundNum.textContent = gameState.round;
-    elements.totalScoreEl.textContent = gameState.totalScore;
+function updateStrategyHelper() {
+    const lettersContainer = document.getElementById('suggested-letters');
+    const infoContainer = document.getElementById('elimination-info');
+
+    if (gameState.possibleWords.length === 0) {
+        lettersContainer.innerHTML = '';
+        infoContainer.textContent = 'No words remaining';
+        return;
+    }
+
+    if (gameState.possibleWords.length === 1) {
+        lettersContainer.innerHTML = '';
+        infoContainer.innerHTML = `<strong>Only one word possible!</strong> You've narrowed it down completely.`;
+        return;
+    }
+
+    // Find letters that would best split the remaining words
+    // A good letter is one where ~50% of words contain it
+    const letterScores = {};
+    const total = gameState.possibleWords.length;
+
+    for (let i = 0; i < 26; i++) {
+        const letter = String.fromCharCode(97 + i);
+
+        // Skip letters we already know are absent
+        if (gameState.letterStates[letter] === 'absent') continue;
+        // Skip letters we already know are correct (they won't help eliminate)
+        if (gameState.letterStates[letter] === 'correct') continue;
+
+        // Count words containing this letter
+        let count = 0;
+        for (const word of gameState.possibleWords) {
+            if (word.includes(letter)) count++;
+        }
+
+        // Score: how close to 50% split (ideal for binary search)
+        // Score of 1.0 means exactly 50% of words have the letter
+        const ratio = count / total;
+        const score = 1 - Math.abs(0.5 - ratio) * 2;
+
+        if (count > 0 && count < total) {
+            letterScores[letter] = {
+                score: score,
+                count: count,
+                ratio: ratio
+            };
+        }
+    }
+
+    // Get top 5 letters for elimination
+    const topLetters = Object.entries(letterScores)
+        .sort((a, b) => b[1].score - a[1].score)
+        .slice(0, 5);
+
+    lettersContainer.innerHTML = '';
+    for (const [letter, data] of topLetters) {
+        const div = document.createElement('div');
+        div.className = 'suggested-letter';
+        div.textContent = letter;
+        div.title = `${Math.round(data.ratio * 100)}% of words contain this letter`;
+        lettersContainer.appendChild(div);
+    }
+
+    // Provide helpful info
+    if (topLetters.length > 0) {
+        const best = topLetters[0];
+        const bestLetter = best[0].toUpperCase();
+        const wordsWithLetter = best[1].count;
+        const wordsWithout = total - wordsWithLetter;
+
+        infoContainer.innerHTML = `
+            <p>Try a word with <strong>${bestLetter}</strong>:</p>
+            <p>• If it's in the word: <strong>${wordsWithLetter}</strong> possibilities remain</p>
+            <p>• If it's not: <strong>${wordsWithout}</strong> possibilities remain</p>
+            <p style="margin-top: 8px; font-style: italic;">
+                A good guess uses multiple of these letters to eliminate the most words!
+            </p>
+        `;
+    }
 }
+
+// Add shake animation
+const style = document.createElement('style');
+style.textContent = `
+    @keyframes shake {
+        0%, 100% { transform: translateX(0); }
+        20%, 60% { transform: translateX(-5px); }
+        40%, 80% { transform: translateX(5px); }
+    }
+`;
+document.head.appendChild(style);
 
 // Initialize when DOM is ready
 document.addEventListener('DOMContentLoaded', init);
