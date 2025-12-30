@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wordle Trainer</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Wordle Trainer</h1>
+            <p class="subtitle">List all possible words that match the clues!</p>
+        </header>
+
+        <div id="game-area">
+            <!-- Clue Display -->
+            <div id="clues-section">
+                <h2>Current Clues</h2>
+                <div id="clue-grid"></div>
+                <div id="clue-legend">
+                    <span class="legend-item"><span class="box correct"></span> Correct position</span>
+                    <span class="legend-item"><span class="box present"></span> Wrong position</span>
+                    <span class="legend-item"><span class="box absent"></span> Not in word</span>
+                </div>
+            </div>
+
+            <!-- Keyboard showing letter states -->
+            <div id="keyboard-section">
+                <h3>Letter Status</h3>
+                <div id="keyboard"></div>
+            </div>
+
+            <!-- User Input Area -->
+            <div id="input-section">
+                <h2>Enter Possible Words</h2>
+                <p id="instruction-text">Type words that could still be the answer based on the clues above.</p>
+                <div id="word-input-container">
+                    <input type="text" id="word-input" maxlength="5" placeholder="Enter a 5-letter word" autocomplete="off">
+                    <button id="submit-word">Add Word</button>
+                </div>
+                <div id="input-feedback"></div>
+            </div>
+
+            <!-- Words the user has listed -->
+            <div id="user-words-section">
+                <h3>Your Words (<span id="word-count">0</span>)</h3>
+                <div id="user-words-list"></div>
+            </div>
+
+            <!-- Game Controls -->
+            <div id="controls-section">
+                <button id="give-up-btn" class="secondary-btn">I'm Done - Show Results</button>
+                <button id="hint-btn" class="secondary-btn">Get Hint</button>
+            </div>
+        </div>
+
+        <!-- Results Modal -->
+        <div id="results-modal" class="modal hidden">
+            <div class="modal-content">
+                <h2>Results</h2>
+                <div id="results-content"></div>
+                <button id="next-round-btn">Next Round</button>
+                <button id="new-game-btn" class="secondary-btn">New Game</button>
+            </div>
+        </div>
+
+        <!-- Start Screen -->
+        <div id="start-screen">
+            <h2>How to Play</h2>
+            <ol>
+                <li>A random word is chosen as the target.</li>
+                <li>You'll see clues from "guesses" made by the game.</li>
+                <li>Your job: list ALL words that could still be the answer!</li>
+                <li>The more valid words you find, the higher your score.</li>
+            </ol>
+            <div id="difficulty-select">
+                <label>Difficulty:</label>
+                <select id="difficulty">
+                    <option value="easy">Easy (3 clues)</option>
+                    <option value="medium" selected>Medium (2 clues)</option>
+                    <option value="hard">Hard (1 clue)</option>
+                </select>
+            </div>
+            <button id="start-btn">Start Game</button>
+        </div>
+
+        <!-- Stats Section -->
+        <div id="stats-section" class="hidden">
+            <h3>Session Stats</h3>
+            <div id="stats-content">
+                <span>Round: <span id="round-num">1</span></span>
+                <span>Score: <span id="total-score">0</span></span>
+            </div>
+        </div>
+    </div>
+
+    <script src="words.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
